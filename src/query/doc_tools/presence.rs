@@ -42,23 +42,28 @@ pub fn filter_present_in_sources_drift(
             wants_first[b as usize] = true;
         }
     }
-    let mut found_in_code: std::collections::HashSet<String> = ingest
-        .files
-        .par_iter()
-        .filter(|f| !f.lang.semantics().is_prose_document())
-        .flat_map_iter(|f| {
-            let rel = interner.resolve(&f.path);
+    // A name can live in a file no grammar indexes (YAML, a Makefile), so the walk is read as well.
+    let corpus = sources.corpus();
+    let mut paths: std::collections::BTreeSet<&str> =
+        corpus.rel_paths.iter().map(String::as_str).collect();
+    paths.extend(extra_paths.iter().map(String::as_str));
+    for file in &ingest.files {
+        let path = interner.resolve(&file.path);
+        if file.lang.semantics().is_prose_document() {
+            paths.remove(path);
+        } else {
+            paths.insert(path);
+        }
+    }
+    let found_in_code: std::collections::HashSet<String> = paths
+        .into_par_iter()
+        .flat_map_iter(|rel| {
             sources
                 .read(rel)
                 .map(|bytes| collect_file_wanted_tokens(&bytes, &wants_first, &wanted))
                 .unwrap_or_default()
         })
         .collect();
-    for path in extra_paths {
-        if let Ok(bytes) = sources.read(path) {
-            found_in_code.extend(collect_file_wanted_tokens(&bytes, &wants_first, &wanted));
-        }
-    }
     drift_items.retain(|d| {
         if d["kind"].as_str() == Some("symbol")
             && let Some(sym) = d["referenced"].as_str()

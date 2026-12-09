@@ -35,6 +35,9 @@ fn write_doc_drift_header_counts<W: Write>(out: &mut W, val: &Value) -> io::Resu
     };
     let dated = val.u64_or("dated_docs", 0);
     write!(out, " clean=\"{clean}\" dated=\"{dated}\"")?;
+    if let Some(unread) = val["docs_unread"].as_u64().filter(|&n| n > 0) {
+        write!(out, " docs_unread=\"{unread}\"")?;
+    }
     if let Some(prose) = val["prose_docs"].as_u64() {
         write!(out, " prose=\"{prose}\"")?;
     }

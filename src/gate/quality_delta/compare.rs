@@ -121,20 +121,13 @@ pub(super) fn compute_delta_and_renames(
         baseline_source: baseline_source.to_string(),
         head_sha: working.head_sha.clone(),
         at_stamp,
-        head_basis: None,
         regressions,
         stale_acks,
         acked_count,
-        gating_count: 0,
-        preexisting_worse_count: 0,
-        new_symbol_count: 0,
-        minor_count: 0,
         api_new_surface,
-        stale_collapse_replay: None,
-        baseline_absorbed: 0,
         renames: renames.len(),
         acked_by_rename,
-        base_ref: None,
+        ..QualityDeltaReport::default()
     };
     update_report_counts(&mut report);
     (report, renames)

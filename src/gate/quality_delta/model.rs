@@ -22,6 +22,7 @@ pub struct QualityRegression {
 }
 
 /// Comprehensive delta report across all quality dimensions.
+#[derive(Default)]
 pub struct QualityDeltaReport {
     pub baseline_source: String,
     pub head_sha: String,
@@ -41,6 +42,8 @@ pub struct QualityDeltaReport {
     pub acked_by_rename: usize,
     /// Merge base the delta was measured from under `--quality-delta=REV`.
     pub base_ref: Option<String>,
+    /// Findings that would gate but lie outside `--scope`.
+    pub scoped_out: usize,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
