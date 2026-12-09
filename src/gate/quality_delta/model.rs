@@ -22,6 +22,7 @@ pub struct QualityRegression {
 }
 
 /// Comprehensive delta report across all quality dimensions.
+#[derive(Default)]
 pub struct QualityDeltaReport {
     pub baseline_source: String,
     pub head_sha: String,
