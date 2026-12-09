@@ -49,7 +49,7 @@ path = "tests/it.rs"
 clap = { version = "4.5", features = ["derive"] }
 ignore = "0.4"
 globset = { version = "0.4", default-features = false }
-gix = { version = "0.90", default-features = false, features = ["revision", "blob-diff", "parallel", "sha1", "status"] }
+gix = { version = "0.91", default-features = false, features = ["revision", "blob-diff", "parallel", "sha1", "status"] }
 lasso = { version = "0.7", features = ["multi-threaded", "serialize"] }
 memchr = "2.8"
 rayon = "1.10"
