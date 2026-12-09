@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.3](https://github.com/casonadams/ripwire-rs/compare/v0.7.2...v0.7.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* accept a glob in --scope, fail on an unmatched scope, and tighten doc-drift ([#38](https://github.com/casonadams/ripwire-rs/issues/38)) ([ded68d5](https://github.com/casonadams/ripwire-rs/commit/ded68d5b054005e68c3079d441de5d1563ae03c8))
+
 ## [0.7.2](https://github.com/casonadams/ripwire-rs/compare/v0.7.1...v0.7.2) (2026-11-16)
 
 
