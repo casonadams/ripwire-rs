@@ -159,8 +159,10 @@ ripwire-rs . --scan-skills
 ripwire-rs . --baseline
 ripwire-rs . --baseline-update
 
-# Partition quality-delta by author/team ownership scope
+# Gate only findings under a path: a substring, or a glob when it holds * ? [ (comma-separated).
+# A scope that matches no indexed file is an error, never a green run.
 ripwire-rs . --quality-delta --scope="core"
+ripwire-rs . --quality-delta --scope="src/*"
 
 # Cluster co-changing files into multi-file change groups and set recurrence threshold
 ripwire-rs . --cochange --cochange-groups --cochange-recur=3

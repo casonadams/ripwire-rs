@@ -38,7 +38,7 @@ impl QualityDeltaArgs {
 
 #[derive(Args, Debug, Clone, Default, PartialEq)]
 pub struct QualityDeltaOpts {
-    /// Partition quality-delta by ownership scope
+    /// Gate only quality-delta findings whose path contains SCOPE or matches it as a glob (comma-separated; `diff` = changed files)
     #[arg(long = "scope", value_name = "SCOPE")]
     pub scope: Option<String>,
     /// Acknowledge findings in quality-delta

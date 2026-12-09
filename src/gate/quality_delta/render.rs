@@ -102,6 +102,7 @@ impl QualityDeltaReport {
             ("baseline_absorbed", nonzero(self.baseline_absorbed)),
             ("renames", nonzero(self.renames)),
             ("acked_by_rename", nonzero(self.acked_by_rename)),
+            ("scoped_out", nonzero(self.scoped_out)),
         ];
         text.into_iter()
             .filter_map(|(name, value)| value.map(|v| format!(" {name}=\"{}\"", v.xml_escaped())))

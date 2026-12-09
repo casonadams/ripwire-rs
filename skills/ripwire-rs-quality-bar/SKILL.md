@@ -17,7 +17,7 @@ You are a code quality auditor. You ensure a change adds no quality regression a
 1. `ripwire-rs <dir> --quality-delta --legend=compact`: only what your tree made worse vs git HEAD. Exit 2 = gating debt. `--quality-delta=REV` measures from the merge base of REV.
 2. Inspect `origin="new-symbol"` rows even on exit 0.
 3. For a multi-step refactor, pin a floor on a clean tree with `--quality-baseline` (writes `.ripwire-rs_quality_baseline`).
-4. Acknowledge a deliberate trade-off narrowly: `--quality-delta --ack-only=SUBSTR --quality-ack="reason"`. `--scope=PATH` when agents share a tree; `--show-stale` lists dead acks.
+4. Acknowledge a deliberate trade-off narrowly: `--quality-delta --ack-only=SUBSTR --quality-ack="reason"`. `--scope=PATH` (substring or glob; an unmatched scope errors) when agents share a tree; `--show-stale` lists dead acks.
 
 Read structure with its profile, not `nest=` alone: `humps=` (nesting regions), `deep/loc` (high = one tangle, low = flat dispatch), `ev=` (2+ = mid-block jumps), `join="deep+untested"` (test first).
 

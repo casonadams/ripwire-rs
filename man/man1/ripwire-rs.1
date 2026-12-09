@@ -296,7 +296,7 @@ Pin architectural baseline sidecar stamped with git \fBHEAD\fR.
 Update architectural baseline sidecar with newly introduced violations.
 .TP
 .BI \-\-scope= SCOPE
-Partition \fB\-\-quality\-delta\fR analysis by author or team ownership scope \fISCOPE\fR.
+Gate only \fB\-\-quality\-delta\fR findings whose path contains \fISCOPE\fR, or matches it as a glob when it holds \fB*\fR, \fB?\fR or \fB[\fR (\fB*\fR crosses directories). Several patterns are comma-separated; \fBdiff\fR means the changed files. Findings outside the scope are still listed, without \fBgating\fR, and counted in \fBscoped_out=\fR. A scope that matches no indexed file is an error.
 .TP
 .B \-\-cochange\-groups
 Cluster co-changing files into multi-file change groups.

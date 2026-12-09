@@ -1747,6 +1747,7 @@ dependencies = [
  "cc",
  "clap",
  "gix",
+ "globset",
  "ignore",
  "lasso",
  "leiden-rs",

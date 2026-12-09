@@ -41,6 +41,8 @@ pub struct QualityDeltaReport {
     pub acked_by_rename: usize,
     /// Merge base the delta was measured from under `--quality-delta=REV`.
     pub base_ref: Option<String>,
+    /// Findings that would gate but lie outside `--scope`.
+    pub scoped_out: usize,
 }
 
 #[derive(Debug, Default, Clone, Copy)]

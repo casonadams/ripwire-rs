@@ -1022,3 +1022,72 @@ fn test_an_unchanged_tree_has_no_dead_code_rows_against_itself() {
         .collect();
     assert_eq!(rows, Vec::<String>::new());
 }
+
+fn gating_regression(file_path: &str) -> QualityRegression {
+    QualityRegression {
+        kind: "complexity".to_string(),
+        sym_name: "evaluate".to_string(),
+        file_path: file_path.to_string(),
+        line: 10,
+        was_val: 1,
+        now_val: 30,
+        is_gating: true,
+        ..QualityRegression::default()
+    }
+}
+
+/// Applies `--scope` to one gating finding in `src/calc.rs` (indexed) and one in `tools/gen.rs`.
+fn scoped_gating_counts(scope: &'static str) -> std::io::Result<(usize, usize)> {
+    let interner = Interner::new();
+    let (ingest, graph) = setup_baseline_repository(&interner);
+    let sources: [(&str, &[u8]); 0] = [];
+    let pr = graph.page_rank(&ripwire_rs::PageRankConfig::default());
+    let qc = QueryContext {
+        root: ".",
+        ingest: &ingest,
+        graph: &graph,
+        pr: &pr,
+        interner: &interner,
+        commits: None,
+        sources: &sources,
+        at: None,
+    };
+    let snap = compute_snapshot(&ingest, &graph, &interner, "HEAD");
+    let mut report = compute_quality_delta_with_acks(&snap, &snap, "git-HEAD", None);
+    report.regressions = vec![
+        gating_regression("src/calc.rs"),
+        gating_regression("tools/gen.rs"),
+    ];
+    let opts = DeltaCliOptions {
+        scope: Some(scope),
+        ..DeltaCliOptions::default()
+    };
+    apply_cli_delta_options_with_writer(&qc, &mut report, opts, || Ok(Vec::new()))?;
+    Ok((report.gating_count, report.scoped_out))
+}
+
+#[test]
+fn scope_gates_only_the_paths_a_substring_or_glob_holds() {
+    for scope in [
+        "src",
+        "src/*",
+        "src/**",
+        "*.rs,docs",
+        "tools/*, src/calc.rs",
+    ] {
+        let expected = if scope.starts_with("*.rs") || scope.starts_with("tools") {
+            (2, 0)
+        } else {
+            (1, 1)
+        };
+        assert_eq!(scoped_gating_counts(scope).unwrap(), expected, "{scope}");
+    }
+}
+
+#[test]
+fn scope_that_holds_no_indexed_file_is_an_error_not_a_green_gate() {
+    for scope in ["lib/*", "no_such_dir", "src/*.py", "[unclosed"] {
+        let error = scoped_gating_counts(scope).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{scope}");
+    }
+}

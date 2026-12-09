@@ -135,6 +135,7 @@ pub(super) fn compute_delta_and_renames(
         renames: renames.len(),
         acked_by_rename,
         base_ref: None,
+        scoped_out: 0,
     };
     update_report_counts(&mut report);
     (report, renames)
