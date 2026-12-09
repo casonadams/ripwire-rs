@@ -10,6 +10,7 @@ use std::fs;
 #[derive(Default)]
 struct CorpusDocSummary {
     docs_scanned: usize,
+    docs_unread: usize,
     dated_docs: usize,
     prose_docs: usize,
     anchors: usize,
@@ -95,10 +96,9 @@ fn scan_corpus_markdown_docs(
         if !file.lang.semantics().is_prose_document() {
             continue;
         }
-        let Ok(bytes) = sources.read(doc_path) else {
-            continue;
-        };
-        let Ok(text) = std::str::from_utf8(&bytes) else {
+        let bytes = sources.read(doc_path).ok();
+        let Some(text) = bytes.as_deref().and_then(|b| std::str::from_utf8(b).ok()) else {
+            summary.docs_unread += 1;
             continue;
         };
         summary.docs_scanned += 1;
@@ -188,6 +188,7 @@ pub fn doc_drift_from_sources(
     json!({
         "root": root,
         "docs_scanned": summary.docs_scanned,
+        "docs_unread": summary.docs_unread,
         "clean_docs": clean_docs,
         "dated_docs": summary.dated_docs,
         "prose_docs": summary.prose_docs,

@@ -169,6 +169,65 @@ mod doc_tests {
     use ripwire_rs::{Lang, LanguageRegistry, ingest_in_memory_files};
 
     #[test]
+    fn a_doc_that_cannot_be_read_is_counted_not_passed_as_clean() {
+        let guide = b"Call `removed_api()`.\n";
+        let interner = Interner::new();
+        let registry = LanguageRegistry::new().unwrap();
+        let ingest = ingest_in_memory_files(
+            &[
+                ("GUIDE.md", Lang::Markdown, guide.as_slice()),
+                ("BINARY.md", Lang::Markdown, guide.as_slice()),
+                ("GONE.md", Lang::Markdown, guide.as_slice()),
+                ("EMPTY.md", Lang::Markdown, b"".as_slice()),
+            ],
+            &registry,
+            &interner,
+        );
+        let sources: &[(&str, &[u8])] = &[
+            ("GUIDE.md", guide),
+            ("BINARY.md", &[0xff, 0xfe, 0x00]),
+            ("EMPTY.md", b""),
+        ];
+        let drift = doc_drift_from_sources(":memory:", sources, &ingest, &interner, &[]);
+        assert_eq!(drift["docs_unread"], 2);
+        assert_eq!(drift["docs_scanned"], 2);
+        let mut xml = Vec::new();
+        serialize_doc_drift_xml(&drift, &mut xml).unwrap();
+        let xml = String::from_utf8(xml).unwrap();
+        assert!(xml.contains(" docs_unread=\"2\""), "{xml}");
+    }
+
+    #[test]
+    fn a_name_defined_only_in_an_unindexed_file_is_not_drift() {
+        let guide = b"Set `TUNNEL_DOMAIN`, then replace `removed_api()` with `current_api()`.\n";
+        let makefile = b"TUNNEL_DOMAIN ?= example.test\n";
+        let source = b"pub fn current_api() {}\n";
+        let interner = Interner::new();
+        let registry = LanguageRegistry::new().unwrap();
+        let ingest = ingest_in_memory_files(
+            &[
+                ("src/lib.rs", Lang::Rust, source.as_slice()),
+                ("GUIDE.md", Lang::Markdown, guide.as_slice()),
+            ],
+            &registry,
+            &interner,
+        );
+        let sources: &[(&str, &[u8])] = &[
+            ("src/lib.rs", source),
+            ("GUIDE.md", guide),
+            ("Makefile", makefile),
+        ];
+        let drift = doc_drift_from_sources(":memory:", sources, &ingest, &interner, &[]);
+        let missing: Vec<_> = drift["drift"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| item["referenced"].as_str())
+            .collect();
+        assert_eq!(missing, ["removed_api"]);
+    }
+
+    #[test]
     fn docs_and_source_facts_drive_drift_mentions_and_locations() {
         let source = b"pub fn current_api() {}\nfn caller() { current_api(); }\n// hidden_token is intentionally not an indexed definition\n";
         let docs =
