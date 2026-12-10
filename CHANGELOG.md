@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.5](https://github.com/casonadams/ripwire-rs/compare/v0.7.4...v0.7.5) (2026-12-10)
+
+
+### Bug Fixes
+
+* **rust:** never count a #[test] function as dead code ([df0c4a3](https://github.com/casonadams/ripwire-rs/commit/df0c4a3bef3009e8ada1553997ad0ea9d6ea0442))
+
 ## [0.7.4](https://github.com/casonadams/ripwire-rs/compare/v0.7.3...v0.7.4) (2026-12-10)
 
 
