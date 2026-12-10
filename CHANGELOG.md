@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.4](https://github.com/casonadams/ripwire-rs/compare/v0.7.3...v0.7.4) (2026-12-10)
+
+
+### Bug Fixes
+
+* **clones:** drop SQL redefinitions and grade guarded calls as an idiom ([9cd4c6d](https://github.com/casonadams/ripwire-rs/commit/9cd4c6db7cfe2ff356d1479a8e1cdcf11d5961e2))
+
 ## [0.7.3](https://github.com/casonadams/ripwire-rs/compare/v0.7.2...v0.7.3) (2026-12-09)
 
 
