@@ -28,7 +28,12 @@ fn member_name(sym: &crate::domain::Symbol, state: &QueryContext<'_>) -> String 
 }
 
 /// Identifiers a symbol's definition uses, from its parse tree; keywords are not identifier nodes.
-fn member_identifiers(sym: &crate::domain::Symbol, state: &QueryContext<'_>) -> HashSet<String> {
+/// For a guarded call, only the guarded statement's: the handler around it is the shared idiom.
+fn member_identifiers(
+    sym: &crate::domain::Symbol,
+    idiom: crate::clones::CloneIdiom,
+    state: &QueryContext<'_>,
+) -> HashSet<String> {
     use crate::domain::CorpusView;
     let mut names = HashSet::new();
     let path = state.sym_path(sym);
@@ -38,10 +43,15 @@ fn member_identifiers(sym: &crate::domain::Symbol, state: &QueryContext<'_>) -> 
     let Some(tree) = crate::ingest::identifiers::parse_file_tree(sym.lang, path, &bytes) else {
         return names;
     };
-    if let Some(node) = tree
+    let node = tree
         .root_node()
-        .descendant_for_byte_range(sym.sig_start_byte as usize, sym.end_byte as usize)
-    {
+        .descendant_for_byte_range(sym.sig_start_byte as usize, sym.end_byte as usize);
+    let node = if idiom == crate::clones::CloneIdiom::GuardedCall {
+        node.map(|n| guarded_block(n).unwrap_or(n))
+    } else {
+        node
+    };
+    if let Some(node) = node {
         sym.lang
             .semantics()
             .for_each_identifier(node, &bytes, &mut |text, _| {
@@ -49,6 +59,27 @@ fn member_identifiers(sym: &crate::domain::Symbol, state: &QueryContext<'_>) -> 
             });
     }
     names
+}
+
+/// The block of the first try statement under `node`.
+fn guarded_block(node: tree_sitter::Node<'_>) -> Option<tree_sitter::Node<'_>> {
+    let mut cursor = node.walk();
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        if n.kind().starts_with("try") {
+            return n.child_by_field_name("body").or_else(|| {
+                n.named_children(&mut cursor)
+                    .find(|c| c.kind().contains("block"))
+            });
+        }
+        stack.extend(
+            n.named_children(&mut cursor)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev(),
+        );
+    }
+    None
 }
 
 /// An idiom collision rather than a copy, as upstream reads it: every member spells one recognized
@@ -69,7 +100,7 @@ fn is_idiom_collision(
     }
     let names: Vec<HashSet<String>> = members
         .iter()
-        .map(|s| member_identifiers(s, state))
+        .map(|s| member_identifiers(s, cg.idiom, state))
         .collect();
     names
         .iter()

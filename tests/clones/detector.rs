@@ -202,3 +202,59 @@ fn test_clones_touching_a_file_keep_only_groups_with_a_member_there() {
         .collect();
     assert_eq!(names, vec![vec!["edited", "peer"]]);
 }
+
+fn sql_clone_names(files: &[(&str, &str)]) -> Vec<Vec<String>> {
+    let interner = Interner::new();
+    let registry = LanguageRegistry::new().unwrap();
+    let sources: HashMap<String, Vec<u8>> = files
+        .iter()
+        .map(|(p, s)| ((*p).to_string(), s.as_bytes().to_vec()))
+        .collect();
+    let slices: Vec<_> = files
+        .iter()
+        .map(|(p, s)| (*p, Lang::Sql, s.as_bytes()))
+        .collect();
+    let ingest = ingest_in_memory_files(&slices, &registry, &interner);
+    find_clones(&ingest, &interner, 10, CloneSource::Sources(&sources))
+        .iter()
+        .map(|g| {
+            g.members
+                .iter()
+                .map(|&m| {
+                    interner
+                        .resolve(&ingest.symbols[m as usize].name)
+                        .to_string()
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_later_migration_replacing_a_sql_function_is_not_a_clone_of_it() {
+    let function = |name: &str, filter: &str| {
+        format!(
+            "CREATE OR REPLACE FUNCTION public.{name}(p_owner uuid)\nRETURNS TABLE (item_id uuid, tags text[])\nLANGUAGE sql\nSTABLE\nAS $$\n  SELECT i.id, coalesce(a.tags, b.tags)\n    FROM public.items i\n    LEFT JOIN public.item_tags a ON a.item_id = i.id\n    LEFT JOIN public.group_tags b ON b.group_id = i.group_id\n   WHERE i.owner_id = p_owner AND {filter};\n$$;\n"
+        )
+    };
+    let original = function("owner_item_tags", "i.status = 'live'");
+    let replaced = function("owner_item_tags", "i.status = 'published'");
+    let renamed = function("owner_group_tags", "i.status = 'published'");
+    assert_eq!(
+        sql_clone_names(&[
+            ("db/migrations/001_tags.sql", &original),
+            ("db/migrations/002_tags.sql", &replaced),
+        ]),
+        Vec::<Vec<String>>::new(),
+        "a redefinition is the same function"
+    );
+    assert_eq!(
+        sql_clone_names(&[
+            ("db/migrations/001_tags.sql", &original),
+            ("db/migrations/002_tags.sql", &renamed),
+        ])
+        .len(),
+        1,
+        "a copy under another name is still a clone"
+    );
+}

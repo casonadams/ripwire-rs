@@ -813,8 +813,9 @@ fn test_removing_the_last_caller_in_another_file_makes_a_function_newly_dead() {
     }
 }
 
-/// Runs `body` over an in-memory Rust corpus, with the query context a delta gate would build.
+/// Runs `body` over an in-memory corpus in `lang`, with the query context a delta gate would build.
 fn with_query_context<R>(
+    lang: Lang,
     files: &[(&str, &str)],
     body: impl FnOnce(&QueryContext<'_>, &IngestResult, &Interner) -> R,
 ) -> R {
@@ -823,7 +824,7 @@ fn with_query_context<R>(
     let interner = Interner::new();
     let slices: Vec<_> = files
         .iter()
-        .map(|(p, s)| (*p, Lang::Rust, s.as_bytes()))
+        .map(|(p, s)| (*p, lang, s.as_bytes()))
         .collect();
     let ingest = ripwire_rs::ingest_in_memory_files(&slices, &registry, &interner);
     let graph = Graph::build(&ingest, &interner);
@@ -845,7 +846,7 @@ fn with_query_context<R>(
 /// (gating, minor, idiom) of the duplication row for two threshold ladders in different files.
 fn ladder_row(first: &str, second: &str) -> (bool, bool, Option<&'static str>) {
     let files = [("src/grade.rs", first), ("src/bucket.rs", second)];
-    with_query_context(&files, |state, ingest, interner| {
+    with_query_context(Lang::Rust, &files, |state, ingest, interner| {
         let group = CloneGroup {
             members: ingest
                 .symbols
@@ -917,6 +918,7 @@ fn test_baseline_paths_include_deleted_files_by_extension_and_skip_unknown_ones(
 fn sidecar_clone_rows(bump: u32) -> usize {
     let body = "fn step(x: u32) -> u32 {\n    let y = x + 1;\n    y * 2\n}\n";
     with_query_context(
+        Lang::Rust,
         &[("src/a.rs", body), ("src/b.rs", body)],
         |state, ingest, interner| {
             let working = compute_snapshot(ingest, state.graph, interner, "HEAD");
@@ -1090,4 +1092,50 @@ fn scope_that_holds_no_indexed_file_is_an_error_not_a_green_gate() {
         let error = scoped_gating_counts(scope).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput, "{scope}");
     }
+}
+
+/// (gating, minor, idiom) of each duplication row the clone detector finds between two Dart files
+/// whose second one is new.
+fn dart_duplication_rows(first: &str, second: &str) -> Vec<(bool, bool, Option<&'static str>)> {
+    let files = [("lib/desk.dart", first), ("lib/ledger.dart", second)];
+    with_query_context(Lang::Dart, &files, |state, ingest, interner| {
+        let sources: std::collections::HashMap<String, Vec<u8>> = files
+            .iter()
+            .map(|(p, s)| ((*p).to_string(), s.as_bytes().to_vec()))
+            .collect();
+        let clones = ripwire_rs::find_clones(
+            ingest,
+            interner,
+            40,
+            ripwire_rs::CloneSource::Sources(&sources),
+        );
+        let status = |s: &Symbol| {
+            if ingest.file_path(s.file_id, interner) == "lib/ledger.dart" {
+                MemberStatus::New
+            } else {
+                MemberStatus::Untouched
+            }
+        };
+        let mut regs = Vec::new();
+        collect_changed_clone_regressions(&clones, state, &status, &mut regs);
+        regs.iter()
+            .filter(|r| r.kind == "duplication")
+            .map(|r| (r.is_gating, r.is_minor, r.idiom))
+            .collect()
+    })
+}
+
+#[test]
+fn guarded_calls_to_different_operations_are_minor_and_a_copied_one_gates() {
+    let notify = "Future<void> notifyDesk(CallState state) async {\n  try {\n    await deskClient().openTicket(state.callId, state.fromNumber, state.toNumber, _deskUser);\n  } catch (e, s) {\n    _log.warning(\"Unable to open a desk ticket for call ${state.callId}\", e, s);\n  }\n}\n";
+    let record = "class Ledger {\n  Future<void> recordTransfer(Refund refund, String transferId) async {\n    try {\n      await Refund.setColumns(_db.connection, refund.id, {'transfer_id': transferId});\n    } catch (e, s) {\n      _log.severe('Refund ${refund.id} paid as $transferId but the id was not saved', e, s);\n    }\n  }\n}\n";
+    let copied = "class Ledger {\n  Future<void> notifyAgain(CallState state) async {\n    try {\n      await deskClient().openTicket(state.callId, state.fromNumber, state.toNumber, _deskUser);\n    } catch (e, s) {\n      _log.severe(\"Unable to reopen a desk ticket for call ${state.callId}\", e, s);\n    }\n  }\n}\n";
+    assert_eq!(
+        dart_duplication_rows(notify, record),
+        vec![(false, true, Some("guarded-call"))]
+    );
+    assert_eq!(
+        dart_duplication_rows(notify, copied),
+        vec![(true, false, Some("guarded-call"))]
+    );
 }
