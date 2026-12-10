@@ -1139,3 +1139,21 @@ fn guarded_calls_to_different_operations_are_minor_and_a_copied_one_gates() {
         vec![(true, false, Some("guarded-call"))]
     );
 }
+
+#[test]
+fn rust_test_functions_are_run_by_the_harness_and_never_dead() {
+    let source = "pub fn unused(x: u32) -> u32 {\n    x + 1\n}\n\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn adds_one() {\n        assert_eq!(super::unused(1), 2);\n    }\n\n    #[tokio::test]\n    async fn runs_async() {\n        assert!(true);\n    }\n\n    /// A documented case.\n    #[test]\n    #[should_panic]\n    fn panics() {\n        panic!(\"boom\");\n    }\n\n    #[inline]\n    fn helper() -> u32 {\n        1\n    }\n}\n";
+    let dead = with_query_context(
+        Lang::Rust,
+        &[("src/lib.rs", source)],
+        |state, ingest, interner| {
+            let mut dead: Vec<String> = compute_snapshot(ingest, state.graph, interner, "head")
+                .dead_symbols
+                .into_iter()
+                .collect();
+            dead.sort();
+            dead
+        },
+    );
+    assert_eq!(dead, vec!["src/lib.rs::tests::helper".to_string()]);
+}

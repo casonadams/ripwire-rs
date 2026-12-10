@@ -186,6 +186,20 @@ impl LanguageSemantics for RustLanguage {
         is_type.then(|| segment.to_string())
     }
 
+    /// A `#[test]` or `#[<runner>::test]` function: the test harness runs it, nothing calls it.
+    fn def_is_registered(&self, ctx: &DefCaptureGateContext<'_>) -> bool {
+        let mut prev = ctx.def_node.and_then(|def| def.prev_named_sibling());
+        while let Some(node) = prev {
+            match node.kind() {
+                "attribute_item" if is_test_attribute(node, ctx.source_bytes) => return true,
+                "attribute_item" | "line_comment" | "block_comment" => {}
+                _ => return false,
+            }
+            prev = node.prev_named_sibling();
+        }
+        false
+    }
+
     fn def_takes_self(&self, ctx: &DefCaptureGateContext<'_>) -> bool {
         ctx.def_node
             .and_then(|def| def.child_by_field_name("parameters"))
@@ -382,6 +396,14 @@ const RUST_INTERIOR_MUTABLE_TYPES: &[&str] = &[
     "RwLock",
     "Once",
 ];
+
+/// `#[test]`, `#[bench]`, or a runner's `#[tokio::test]`-style attribute.
+fn is_test_attribute(item: tree_sitter::Node<'_>, source: &[u8]) -> bool {
+    item.named_child(0)
+        .and_then(|attr| attr.named_child(0))
+        .and_then(|path| path.utf8_text(source).ok())
+        .is_some_and(|path| matches!(path.rsplit("::").next(), Some("test" | "bench")))
+}
 
 /// A `const` is never state; a `static` is state only when it is `mut` or its type has interior mutability.
 fn is_rust_immutable_binding(def: tree_sitter::Node<'_>, source: &[u8]) -> bool {
