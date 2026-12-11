@@ -1,4 +1,5 @@
 pub mod detector;
+pub(crate) mod syntax;
 pub mod token_stream;
 
 pub use detector::*;

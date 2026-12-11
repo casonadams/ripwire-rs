@@ -97,20 +97,17 @@ fn classify_body_idiom(tokens: &[u32]) -> CloneIdiom {
         CloneIdiom::SwitchNameTable
     } else if count_token(tokens, ID_EQ) >= 3 && count_token(tokens, ID_DOT) >= 3 {
         CloneIdiom::BuilderChain
-    } else if is_guarded_call(tokens) {
+    } else if has_guard_tokens(tokens) {
         CloneIdiom::GuardedCall
     } else {
         CloneIdiom::None
     }
 }
 
-/// A body that wraps one statement in try and handles its failure in one statement: two statement
-/// terminators at most, so the shared tokens are the handler's shape, not the operation it guards.
-fn is_guarded_call(tokens: &[u32]) -> bool {
+fn has_guard_tokens(tokens: &[u32]) -> bool {
     let id = super::token_stream::token_id;
     tokens.contains(&id(b"try"))
         && (tokens.contains(&id(b"catch")) || tokens.contains(&id(b"except")))
-        && count_token(tokens, id(b";")) <= 2
 }
 
 fn check_group_idiom(members: &[&BodyTokens]) -> CloneIdiom {
@@ -180,7 +177,7 @@ pub enum CloneSource<'a> {
     Root(&'a std::path::Path),
 }
 
-fn load_clone_file_bytes(file_path: &str, source: CloneSource) -> Option<Vec<u8>> {
+pub(super) fn load_clone_file_bytes(file_path: &str, source: CloneSource) -> Option<Vec<u8>> {
     match source {
         CloneSource::Sources(map) => map.get(file_path).cloned(),
         CloneSource::Root(root) => crate::crawler::read_rel_bytes(root, file_path).ok(),
@@ -458,7 +455,7 @@ pub fn find_clones_touching(
         &candidates,
         collect_focused_survivor_pairs(&candidates, &index, &focus),
     ));
-    groups.retain(|g| !is_sql_redefinition(g, ingest, interner));
+    super::syntax::refine_clone_groups(&mut groups, ingest, interner, source);
     groups
 }
 
@@ -466,22 +463,6 @@ fn find_type3_pairs(candidates: &[BodyTokens]) -> Vec<CloneGroup> {
     let index = build_dedup_kgram_index(candidates);
     let pairs = collect_type3_survivor_pairs(candidates, &index);
     evaluate_pairs(candidates, pairs)
-}
-
-/// A SQL migration changes a function or view by restating it under the same name in a later file
-/// (`CREATE OR REPLACE`), so same-named SQL definitions are one object's history, not copies.
-fn is_sql_redefinition(group: &CloneGroup, ingest: &IngestResult, interner: &Interner) -> bool {
-    let mut names = group.members.iter().map(|&id| {
-        ingest
-            .symbols
-            .get(id as usize)
-            .filter(|s| s.lang == crate::domain::Lang::Sql)
-            .map(|s| interner.resolve(&s.name).to_ascii_lowercase())
-    });
-    let Some(Some(first)) = names.next() else {
-        return false;
-    };
-    names.all(|n| n.as_deref() == Some(first.as_str()))
 }
 
 /// Detect all Type-1, Type-2, and Type-3 clones across the codebase, reading file bytes from `source`.
@@ -497,7 +478,7 @@ pub fn find_clones(
     let mut exact_groups = group_exact_clones(&candidates);
     let gapped_groups = find_type3_pairs(&candidates);
     exact_groups.extend(gapped_groups);
-    exact_groups.retain(|g| !is_sql_redefinition(g, ingest, interner));
+    super::syntax::refine_clone_groups(&mut exact_groups, ingest, interner, source);
     exact_groups
 }
 

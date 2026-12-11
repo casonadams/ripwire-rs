@@ -33,53 +33,24 @@ fn member_identifiers(
     sym: &crate::domain::Symbol,
     idiom: crate::clones::CloneIdiom,
     state: &QueryContext<'_>,
-) -> HashSet<String> {
+) -> Option<HashSet<String>> {
     use crate::domain::CorpusView;
-    let mut names = HashSet::new();
     let path = state.sym_path(sym);
-    let Ok(bytes) = state.sources.read(path) else {
-        return names;
-    };
-    let Some(tree) = crate::ingest::identifiers::parse_file_tree(sym.lang, path, &bytes) else {
-        return names;
-    };
-    let node = tree
-        .root_node()
-        .descendant_for_byte_range(sym.sig_start_byte as usize, sym.end_byte as usize);
+    let bytes = state.sources.read(path).ok()?;
+    let tree = crate::ingest::identifiers::parse_file_tree(sym.lang, path, &bytes)?;
+    let root = tree.root_node();
     let node = if idiom == crate::clones::CloneIdiom::GuardedCall {
-        node.map(|n| guarded_block(n).unwrap_or(n))
+        crate::clones::syntax::guarded_statement(root, sym)?
     } else {
-        node
+        root.descendant_for_byte_range(sym.sig_start_byte as usize, sym.end_byte as usize)?
     };
-    if let Some(node) = node {
-        sym.lang
-            .semantics()
-            .for_each_identifier(node, &bytes, &mut |text, _| {
-                names.insert(text.to_string());
-            });
-    }
-    names
-}
-
-/// The block of the first try statement under `node`.
-fn guarded_block(node: tree_sitter::Node<'_>) -> Option<tree_sitter::Node<'_>> {
-    let mut cursor = node.walk();
-    let mut stack = vec![node];
-    while let Some(n) = stack.pop() {
-        if n.kind().starts_with("try") {
-            return n.child_by_field_name("body").or_else(|| {
-                n.named_children(&mut cursor)
-                    .find(|c| c.kind().contains("block"))
-            });
-        }
-        stack.extend(
-            n.named_children(&mut cursor)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev(),
-        );
-    }
-    None
+    let mut names = HashSet::new();
+    sym.lang
+        .semantics()
+        .for_each_identifier(node, &bytes, &mut |text, _| {
+            names.insert(text.to_string());
+        });
+    Some(names)
 }
 
 /// An idiom collision rather than a copy, as upstream reads it: every member spells one recognized
@@ -98,10 +69,13 @@ fn is_idiom_collision(
     if contexts.len() < members.len() {
         return false;
     }
-    let names: Vec<HashSet<String>> = members
+    let Some(names) = members
         .iter()
         .map(|s| member_identifiers(s, cg.idiom, state))
-        .collect();
+        .collect::<Option<Vec<_>>>()
+    else {
+        return false;
+    };
     names
         .iter()
         .enumerate()

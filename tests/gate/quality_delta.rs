@@ -1094,11 +1094,14 @@ fn scope_that_holds_no_indexed_file_is_an_error_not_a_green_gate() {
     }
 }
 
-/// (gating, minor, idiom) of each duplication row the clone detector finds between two Dart files
-/// whose second one is new.
-fn dart_duplication_rows(first: &str, second: &str) -> Vec<(bool, bool, Option<&'static str>)> {
-    let files = [("lib/desk.dart", first), ("lib/ledger.dart", second)];
-    with_query_context(Lang::Dart, &files, |state, ingest, interner| {
+fn duplication_rows(
+    lang: Lang,
+    paths: [&str; 2],
+    first: &str,
+    second: &str,
+) -> Vec<(bool, bool, Option<&'static str>)> {
+    let files = [(paths[0], first), (paths[1], second)];
+    with_query_context(lang, &files, |state, ingest, interner| {
         let sources: std::collections::HashMap<String, Vec<u8>> = files
             .iter()
             .map(|(p, s)| ((*p).to_string(), s.as_bytes().to_vec()))
@@ -1110,7 +1113,7 @@ fn dart_duplication_rows(first: &str, second: &str) -> Vec<(bool, bool, Option<&
             ripwire_rs::CloneSource::Sources(&sources),
         );
         let status = |s: &Symbol| {
-            if ingest.file_path(s.file_id, interner) == "lib/ledger.dart" {
+            if ingest.file_path(s.file_id, interner) == paths[1] {
                 MemberStatus::New
             } else {
                 MemberStatus::Untouched
@@ -1130,14 +1133,51 @@ fn guarded_calls_to_different_operations_are_minor_and_a_copied_one_gates() {
     let notify = "Future<void> notifyDesk(CallState state) async {\n  try {\n    await deskClient().openTicket(state.callId, state.fromNumber, state.toNumber, _deskUser);\n  } catch (e, s) {\n    _log.warning(\"Unable to open a desk ticket for call ${state.callId}\", e, s);\n  }\n}\n";
     let record = "class Ledger {\n  Future<void> recordTransfer(Refund refund, String transferId) async {\n    try {\n      await Refund.setColumns(_db.connection, refund.id, {'transfer_id': transferId});\n    } catch (e, s) {\n      _log.severe('Refund ${refund.id} paid as $transferId but the id was not saved', e, s);\n    }\n  }\n}\n";
     let copied = "class Ledger {\n  Future<void> notifyAgain(CallState state) async {\n    try {\n      await deskClient().openTicket(state.callId, state.fromNumber, state.toNumber, _deskUser);\n    } catch (e, s) {\n      _log.severe(\"Unable to reopen a desk ticket for call ${state.callId}\", e, s);\n    }\n  }\n}\n";
+    let paths = ["lib/desk.dart", "lib/ledger.dart"];
     assert_eq!(
-        dart_duplication_rows(notify, record),
+        duplication_rows(Lang::Dart, paths, notify, record),
         vec![(false, true, Some("guarded-call"))]
     );
     assert_eq!(
-        dart_duplication_rows(notify, copied),
+        duplication_rows(Lang::Dart, paths, notify, copied),
         vec![(true, false, Some("guarded-call"))]
     );
+}
+
+#[test]
+fn python_guarded_call_requires_one_statement_in_each_arm_and_no_other_work() {
+    let wrapper = |name: &str, operation: &str, guarded: &str, recovery: &str, tail: &str| {
+        format!(
+            "def {name}():\n    try:\n        {operation}('owner', 'region', 'item', 'category', 'priority', 'reason', 'source')\n{guarded}    except ServiceError as error:\n        queue.record_failure(error, 'failed', 'retry', 'urgent', 'worker', 'internal', 'batch', 'service')\n{recovery}{tail}"
+        )
+    };
+    let paths = ["src/desk.py", "src/ledger.py"];
+    for (guarded, recovery, tail, want) in [
+        ("", "", "", (false, true, Some("guarded-call"))),
+        ("        persist_state()\n", "", "", (true, false, None)),
+        ("", "        rollback_batch()\n", "", (true, false, None)),
+        ("", "", "    publish_status()\n", (true, false, None)),
+        (
+            "",
+            "",
+            "    finally:\n        release_resources()\n",
+            (true, false, None),
+        ),
+    ] {
+        let first = wrapper("notify", "open_ticket", guarded, recovery, tail);
+        let second = wrapper(
+            "record",
+            "save_transfer",
+            &guarded.replace("persist_state", "flush_pending"),
+            recovery,
+            tail,
+        );
+        assert_eq!(
+            duplication_rows(Lang::Python, paths, &first, &second),
+            vec![want],
+            "{first}"
+        );
+    }
 }
 
 #[test]

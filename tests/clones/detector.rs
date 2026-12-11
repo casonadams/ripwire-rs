@@ -203,7 +203,7 @@ fn test_clones_touching_a_file_keep_only_groups_with_a_member_there() {
     assert_eq!(names, vec![vec!["edited", "peer"]]);
 }
 
-fn sql_clone_names(files: &[(&str, &str)]) -> Vec<Vec<String>> {
+fn sql_clone_count(files: &[(&str, &str)], focused: bool) -> usize {
     let interner = Interner::new();
     let registry = LanguageRegistry::new().unwrap();
     let sources: HashMap<String, Vec<u8>> = files
@@ -215,46 +215,66 @@ fn sql_clone_names(files: &[(&str, &str)]) -> Vec<Vec<String>> {
         .map(|(p, s)| (*p, Lang::Sql, s.as_bytes()))
         .collect();
     let ingest = ingest_in_memory_files(&slices, &registry, &interner);
-    find_clones(&ingest, &interner, 10, CloneSource::Sources(&sources))
-        .iter()
-        .map(|g| {
-            g.members
-                .iter()
-                .map(|&m| {
-                    interner
-                        .resolve(&ingest.symbols[m as usize].name)
-                        .to_string()
-                })
-                .collect()
-        })
-        .collect()
+    let source = CloneSource::Sources(&sources);
+    if focused {
+        let edited = ingest
+            .files
+            .iter()
+            .find(|f| interner.resolve(&f.path) == files[1].0)
+            .unwrap()
+            .id;
+        ripwire_rs::find_clones_touching(&ingest, &interner, 40, source, &[edited].into()).len()
+    } else {
+        find_clones(&ingest, &interner, 40, source).len()
+    }
 }
+
+fn sql_function(declaration: &str, status: &str) -> String {
+    format!(
+        "{declaration}\nRETURNS TABLE (item_id uuid, tags text[])\nLANGUAGE sql\nSTABLE\nAS $$\n  SELECT i.id, coalesce(a.tags, b.tags)\n    FROM public.items i\n    LEFT JOIN public.item_tags a ON a.item_id = i.id\n    LEFT JOIN public.group_tags b ON b.group_id = i.group_id\n   WHERE i.owner_id::text = p_owner::text AND i.status = '{status}';\n$$;\n"
+    )
+}
+
+fn assert_sql_clone_count(original: &str, edited: &str, want: usize) {
+    let original = sql_function(original, "live");
+    let revised = sql_function(edited, "published");
+    let files = [
+        ("db/migrations/001_tags.sql", original.as_str()),
+        ("db/migrations/002_tags.sql", revised.as_str()),
+    ];
+    for focused in [false, true] {
+        assert_eq!(
+            sql_clone_count(&files, focused),
+            want,
+            "{edited}, focused={focused}"
+        );
+    }
+}
+
+const CREATE_TAGS: &str = "CREATE FUNCTION public.item_tags(p_owner uuid)";
 
 #[test]
 fn a_later_migration_replacing_a_sql_function_is_not_a_clone_of_it() {
-    let function = |name: &str, filter: &str| {
-        format!(
-            "CREATE OR REPLACE FUNCTION public.{name}(p_owner uuid)\nRETURNS TABLE (item_id uuid, tags text[])\nLANGUAGE sql\nSTABLE\nAS $$\n  SELECT i.id, coalesce(a.tags, b.tags)\n    FROM public.items i\n    LEFT JOIN public.item_tags a ON a.item_id = i.id\n    LEFT JOIN public.group_tags b ON b.group_id = i.group_id\n   WHERE i.owner_id = p_owner AND {filter};\n$$;\n"
-        )
-    };
-    let original = function("owner_item_tags", "i.status = 'live'");
-    let replaced = function("owner_item_tags", "i.status = 'published'");
-    let renamed = function("owner_group_tags", "i.status = 'published'");
-    assert_eq!(
-        sql_clone_names(&[
-            ("db/migrations/001_tags.sql", &original),
-            ("db/migrations/002_tags.sql", &replaced),
-        ]),
-        Vec::<Vec<String>>::new(),
-        "a redefinition is the same function"
+    assert_sql_clone_count(
+        CREATE_TAGS,
+        "CREATE OR REPLACE FUNCTION public.item_tags(p_owner uuid)",
+        0,
     );
-    assert_eq!(
-        sql_clone_names(&[
-            ("db/migrations/001_tags.sql", &original),
-            ("db/migrations/002_tags.sql", &renamed),
-        ])
-        .len(),
+}
+
+#[test]
+fn distinct_or_ambiguous_sql_functions_still_report_clones() {
+    for edited in [
+        "CREATE OR REPLACE FUNCTION public.group_tags(p_owner uuid)",
+        "CREATE OR REPLACE FUNCTION archive.item_tags(p_owner uuid)",
+        "CREATE OR REPLACE FUNCTION public.item_tags(p_owner text)",
+        CREATE_TAGS,
+    ] {
+        assert_sql_clone_count(CREATE_TAGS, edited, 1);
+    }
+    assert_sql_clone_count(
+        "CREATE FUNCTION item_tags(p_owner uuid)",
+        "CREATE OR REPLACE FUNCTION item_tags(p_owner uuid)",
         1,
-        "a copy under another name is still a clone"
     );
 }
