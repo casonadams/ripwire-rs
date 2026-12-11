@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.6](https://github.com/casonadams/ripwire-rs/compare/v0.7.5...v0.7.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* **clones:** verify SQL identity and guarded call shape ([47296f6](https://github.com/casonadams/ripwire-rs/commit/47296f60bc5fd369577bb5608492a23c297a1f19))
+
 ## [0.7.5](https://github.com/casonadams/ripwire-rs/compare/v0.7.4...v0.7.5) (2026-12-10)
 
 
