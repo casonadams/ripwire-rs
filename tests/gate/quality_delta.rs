@@ -754,33 +754,36 @@ fn test_quality_delta_report_names_its_merge_base_only_when_measured_from_a_ref(
     );
 }
 
-/// Dead-code rows when `src/user.rs` goes from `before` to `after` and `src/helper.rs` is unchanged.
-fn dead_rows_when_user_changes(before: &str, after: &str) -> Vec<(String, bool, bool)> {
+/// Dead-code rows when the `changed` file goes from `before` to `after` and the `unchanged` files stay.
+fn dead_rows_when_changed(
+    unchanged: &[(&str, Lang, &str)],
+    changed: (&str, Lang),
+    before: &str,
+    after: &str,
+) -> Vec<(String, bool, bool)> {
     use ripwire_rs::gate::quality_delta::{WorkingTree, rebuild_baseline};
     let registry =
         ripwire_rs::LanguageRegistry::new().unwrap_or_else(|e| panic!("registry: {e:?}"));
     let interner = Interner::new();
-    let helper = b"pub fn helper() -> u32 {\n    1\n}\n".as_slice();
-    let ingest = ripwire_rs::ingest_in_memory_files(
-        &[
-            ("src/helper.rs", Lang::Rust, helper),
-            ("src/user.rs", Lang::Rust, after.as_bytes()),
-        ],
-        &registry,
-        &interner,
-    );
+    let (changed_path, changed_lang) = changed;
+    let mut files: Vec<_> = unchanged
+        .iter()
+        .map(|&(path, lang, src)| (path, lang, src.as_bytes()))
+        .collect();
+    files.push((changed_path, changed_lang, after.as_bytes()));
+    let ingest = ripwire_rs::ingest_in_memory_files(&files, &registry, &interner);
     let graph = Graph::build(&ingest, &interner);
     let working = compute_snapshot(&ingest, &graph, &interner, "head");
-    let changed = ["src/user.rs".to_string()];
+    let changed_files = [changed_path.to_string()];
     let tree = WorkingTree {
         ingest: &ingest,
         interner: &interner,
         snapshot: &working,
-        changed_files: &changed,
+        changed_files: &changed_files,
     };
     let baseline = rebuild_baseline(
         &tree,
-        &[("src/user.rs", Lang::Rust, before.as_bytes())],
+        &[(changed_path, changed_lang, before.as_bytes())],
         "base",
     );
     compute_quality_delta(&working, &baseline, "git-ref")
@@ -804,9 +807,57 @@ fn test_removing_the_last_caller_in_another_file_makes_a_function_newly_dead() {
         (no_call, no_call, vec![]),
         (no_call, calls, vec![]),
     ];
+    let helper = [(
+        "src/helper.rs",
+        Lang::Rust,
+        "pub fn helper() -> u32 {\n    1\n}\n",
+    )];
     for (before, after, want) in cases {
         assert_eq!(
-            dead_rows_when_user_changes(before, after),
+            dead_rows_when_changed(&helper, ("src/user.rs", Lang::Rust), before, after),
+            want,
+            "{before:?} -> {after:?}"
+        );
+    }
+}
+
+#[test]
+fn test_a_reference_reaches_a_baseline_function_in_another_language_only_by_name_alone() {
+    let handler = (
+        "lib/handlers.dart",
+        Lang::Dart,
+        "Future<int> createTier(int input) async {\n  return input + 1;\n}\n",
+    );
+    let ops = (
+        "web/ops.ts",
+        Lang::TypeScript,
+        "export function createTier(input: number): number {\n  return input;\n}\n",
+    );
+    let imported = |n: u32| {
+        format!(
+            "import {{ createTier }} from \"./ops\";\n\nexport function submit(): number {{\n  return createTier({n});\n}}\n"
+        )
+    };
+    let member = "export function submit(api: Api): number {\n  return api.createTier(1);\n}\n";
+    let no_call = "export function submit(): number {\n  return 2;\n}\n";
+    let dead_handler = vec![("lib/handlers.dart::createTier".to_string(), true, false)];
+    let cases = [
+        (vec![handler, ops], imported(1), imported(2), vec![]),
+        (
+            vec![handler],
+            member.to_string(),
+            no_call.to_string(),
+            dead_handler,
+        ),
+    ];
+    for (unchanged, before, after, want) in cases {
+        assert_eq!(
+            dead_rows_when_changed(
+                &unchanged,
+                ("web/dialog.ts", Lang::TypeScript),
+                &before,
+                &after
+            ),
             want,
             "{before:?} -> {after:?}"
         );
