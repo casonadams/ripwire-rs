@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.6](https://github.com/casonadams/ripwire-rs/compare/v0.7.5...v0.7.6) (2026-12-18)
+
+
+### Bug Fixes
+
+* **clones:** verify SQL identity and guarded call shape ([47296f6](https://github.com/casonadams/ripwire-rs/commit/47296f60bc5fd369577bb5608492a23c297a1f19))
+* **quality-delta:** skip generated Dart files and keep the baseline to what the crawl indexes ([#44](https://github.com/casonadams/ripwire-rs/issues/44)) ([9bab6c0](https://github.com/casonadams/ripwire-rs/commit/9bab6c0020bf2f831462be217f26d9b67aa66bc5))
+
 ## [0.7.5](https://github.com/casonadams/ripwire-rs/compare/v0.7.4...v0.7.5) (2026-12-10)
 
 
