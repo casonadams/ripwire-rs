@@ -55,8 +55,8 @@ pub struct TopModifierArgs {
     /// Disable on-disk binary auto-caching (force cold parse)
     #[arg(long = "no-cache", overrides_with = "no_cache")]
     pub no_cache: bool,
-    /// Exclude glob or directory pattern from indexing (repeatable; comma-separated lists accepted)
-    #[arg(long = "exclude", value_name = "GLOB", action = clap::ArgAction::Append)]
+    /// Exclude files and directories whose path has a component containing PATTERN, e.g. `.g.dart` or `vendor` (repeatable; comma-separated lists accepted)
+    #[arg(long = "exclude", value_name = "PATTERN", action = clap::ArgAction::Append)]
     pub exclude: Vec<String>,
     /// Do not respect .gitignore rules during crawling
     #[arg(long = "no-ignore", overrides_with = "no_ignore")]

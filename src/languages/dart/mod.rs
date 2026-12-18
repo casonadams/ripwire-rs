@@ -323,7 +323,23 @@ fn is_constructor_signature(node: tree_sitter::Node<'_>) -> bool {
     )
 }
 
+/// build_runner's shared part (json_serializable, leto and other source_gen builders), freezed, mockito and protoc.
+const GENERATED_SUFFIXES: [&str; 8] = [
+    ".g.dart",
+    ".freezed.dart",
+    ".mocks.dart",
+    ".pb.dart",
+    ".pbenum.dart",
+    ".pbjson.dart",
+    ".pbserver.dart",
+    ".pbgrpc.dart",
+];
+
 impl LanguageSemantics for DartLanguage {
+    fn is_generated_file_name(&self, file_name: &str) -> bool {
+        GENERATED_SUFFIXES.iter().any(|suffix| file_name.ends_with(suffix))
+    }
+
     fn call_qualifier(
         &self,
         name_node: tree_sitter::Node<'_>,

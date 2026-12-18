@@ -79,10 +79,13 @@ fn resolve_rev_tree<'a>(repo: &'a gix::Repository, rev: &str) -> Option<gix::Tre
 }
 
 /// The changed paths whose baseline versions to read, in path order, each with its language: the
-/// working index's when the file still exists, else its extension's (a deleted file). Paths of no
-/// known language are left out.
+/// working index's when the file is indexed, else its extension's when the file was deleted. A file
+/// under `root` the crawl left out (excluded, generated, too large, binary) is left out here too, or its
+/// baseline symbols would be measured against a working tree that has none; so are deleted generated
+/// files and paths of no known language.
 #[must_use]
 pub fn baseline_paths_to_read<'a>(
+    root: &Path,
     ingest: &IngestResult,
     interner: &Interner,
     changed_set: &std::collections::HashSet<&'a str>,
@@ -94,27 +97,34 @@ pub fn baseline_paths_to_read<'a>(
         .collect();
     let mut paths: Vec<(&str, crate::domain::Lang)> = changed_set
         .iter()
-        .map(|&rel_path| {
-            let lang = indexed
-                .get(rel_path)
-                .copied()
-                .unwrap_or_else(|| crate::domain::Lang::from_path(Path::new(rel_path)));
-            (rel_path, lang)
+        .filter_map(|&rel_path| match indexed.get(rel_path) {
+            Some(&lang) => Some((rel_path, lang)),
+            None if root.join(rel_path).exists() => None,
+            None => deleted_file_lang(rel_path).map(|lang| (rel_path, lang)),
         })
-        .filter(|&(_, lang)| lang != crate::domain::Lang::Unknown)
         .collect();
     paths.sort_unstable_by_key(|&(path, _)| path);
     paths
 }
 
+/// A deleted file's language by extension; none for an unknown language or a generated file name.
+fn deleted_file_lang(rel_path: &str) -> Option<crate::domain::Lang> {
+    let path = Path::new(rel_path);
+    let lang = crate::domain::Lang::from_path(path);
+    let file_name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    (lang != crate::domain::Lang::Unknown && !lang.semantics().is_generated_file_name(file_name))
+        .then_some(lang)
+}
+
 /// The baseline blob of each changed path [`baseline_paths_to_read`] names.
 fn collect_tree_blobs(
+    root: &Path,
     tree: &gix::Tree<'_>,
     ingest: &IngestResult,
     interner: &Interner,
     changed_set: &std::collections::HashSet<&str>,
 ) -> Vec<(String, crate::domain::Lang, Vec<u8>)> {
-    baseline_paths_to_read(ingest, interner, changed_set)
+    baseline_paths_to_read(root, ingest, interner, changed_set)
         .into_iter()
         .filter_map(|(rel_path, lang)| {
             let entry = tree.lookup_entry_by_path(rel_path).ok().flatten()?;
@@ -137,7 +147,7 @@ fn read_changed_rev_blobs<P: AsRef<Path>>(
     let Some(tree) = resolve_rev_tree(&repo, rev) else {
         return Vec::new();
     };
-    collect_tree_blobs(&tree, ingest, interner, changed_set)
+    collect_tree_blobs(root_path.as_ref(), &tree, ingest, interner, changed_set)
 }
 
 #[must_use]
