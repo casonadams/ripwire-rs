@@ -890,7 +890,7 @@ fn test_idiom_ladders_sharing_no_identifier_are_minor_and_shared_ones_gate() {
 }
 
 #[test]
-fn test_baseline_paths_include_deleted_files_by_extension_and_skip_unknown_ones() {
+fn test_baseline_paths_read_indexed_and_deleted_files_and_skip_what_the_crawl_left_out() {
     use ripwire_rs::gate::quality_delta::baseline_paths_to_read;
     let registry =
         ripwire_rs::LanguageRegistry::new().unwrap_or_else(|e| panic!("registry: {e:?}"));
@@ -900,12 +900,19 @@ fn test_baseline_paths_include_deleted_files_by_extension_and_skip_unknown_ones(
         &registry,
         &interner,
     );
-    let changed: std::collections::HashSet<&str> =
-        ["src/kept.rs", "src/removed.py", "notes.unknownext"]
-            .into_iter()
-            .collect();
+    // `src/lib.rs` is on disk under this root but not in the index: the crawl left it out.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let changed: std::collections::HashSet<&str> = [
+        "src/kept.rs",
+        "src/removed.py",
+        "notes.unknownext",
+        "src/lib.rs",
+        "lib/removed.g.dart",
+    ]
+    .into_iter()
+    .collect();
     assert_eq!(
-        baseline_paths_to_read(&ingest, &interner, &changed),
+        baseline_paths_to_read(root, &ingest, &interner, &changed),
         vec![
             ("src/kept.rs", Lang::Rust),
             ("src/removed.py", Lang::Python)
