@@ -1,7 +1,8 @@
-use crate::domain::{IngestResult, Interner};
-use crate::gate::baseline::{QualitySnapshot, compute_snapshot};
+use crate::domain::{IngestResult, Interner, Lang};
+use crate::gate::baseline::{QualitySnapshot, compute_snapshot, is_name_only_reference};
 use crate::gate::rename::attach_body_fingerprints;
 use crate::query::commands::QueryContext;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 fn remove_file_entries_from_snapshot(snap: &mut QualitySnapshot, file_prefix: &str) {
@@ -186,7 +187,7 @@ pub struct WorkingTree<'a> {
 
 /// The baseline: the working snapshot with each changed file replaced by its baseline version in
 /// `slices`. A symbol is dead at the baseline only when it existed there and no reference in the baseline
-/// versions of the changed files uses its name, so removing a function's last caller in another file makes
+/// versions of the changed files reaches it, so removing a function's last caller in another file makes
 /// it newly dead.
 #[must_use]
 pub fn rebuild_baseline(
@@ -208,9 +209,10 @@ pub fn rebuild_baseline(
         }
         _ => IngestResult::new(),
     };
-    if !head_ingest.symbols.is_empty() {
-        let head_graph = crate::graph::Graph::build(&head_ingest, &head_interner);
-        let mut delta_snap = compute_snapshot(&head_ingest, &head_graph, &head_interner, head_sha);
+    let head_graph = (!head_ingest.symbols.is_empty())
+        .then(|| crate::graph::Graph::build(&head_ingest, &head_interner));
+    if let Some(head_graph) = &head_graph {
+        let mut delta_snap = compute_snapshot(&head_ingest, head_graph, &head_interner, head_sha);
         attach_head_bodies(
             &mut delta_snap,
             &head_ingest,
@@ -221,26 +223,66 @@ pub fn rebuild_baseline(
         );
         merge_snapshot_entries(&mut snap, delta_snap);
     }
-    // A symbol dead in the working tree is dead at the baseline when it existed there and no reference in
-    // the baseline version of a changed file uses its name. References in unchanged files are the same on
-    // both sides, and the working snapshot already judged them.
-    let reached: std::collections::HashSet<&str> = head_ingest
-        .references
+    let reach = baseline_reach(&head_ingest, head_graph.as_ref(), &head_interner);
+    snap.dead_symbols = dead_at_baseline(tree, &snap, &changed_set, &reach);
+    snap
+}
+
+/// Per name, the distinct `(language, by name alone)` pairs of the baseline references to it.
+type BaselineReach<'a> = HashMap<&'a str, Vec<(Lang, bool)>>;
+
+fn baseline_reach<'a>(
+    ingest: &IngestResult,
+    graph: Option<&crate::graph::Graph>,
+    interner: &'a Interner,
+) -> BaselineReach<'a> {
+    let mut reach = BaselineReach::new();
+    for (i, r) in ingest.references.iter().enumerate() {
+        let bound = graph.is_some_and(|g| g.bound_refs.get(i).copied().unwrap_or(false));
+        let seen = (r.lang, is_name_only_reference(r, bound));
+        let refs = reach.entry(interner.resolve(&r.callee_name)).or_default();
+        if !refs.contains(&seen) {
+            refs.push(seen);
+        }
+    }
+    reach
+}
+
+/// The working tree's dead symbols still dead at the baseline: they existed there and no baseline reference
+/// reaches them. A reference reaches a definition of its own dialect, or by name alone one in a language that
+/// does not shadow names, as the working snapshot judges it. References in unchanged files are the same on
+/// both sides, and the working snapshot already judged them.
+fn dead_at_baseline(
+    tree: &WorkingTree<'_>,
+    baseline: &QualitySnapshot,
+    changed_set: &HashSet<&str>,
+    reach: &BaselineReach<'_>,
+) -> HashSet<String> {
+    let lang_of: HashMap<&str, Lang> = tree
+        .ingest
+        .files
         .iter()
-        .map(|r| head_interner.resolve(&r.callee_name))
+        .map(|f| (tree.interner.resolve(&f.path), f.lang))
         .collect();
-    snap.dead_symbols = tree
-        .snapshot
+    let reached = |name: &str, def: Lang| {
+        reach.get(name).is_some_and(|refs| {
+            refs.iter().any(|&(lang, by_name)| {
+                lang.is_compatible(def)
+                    || (by_name && !def.semantics().local_definition_shadows_name())
+            })
+        })
+    };
+    tree.snapshot
         .dead_symbols
         .iter()
         .filter(|key| {
             let file = key.split("::").next().unwrap_or(key);
-            let existed = !changed_set.contains(file) || snap.ccx_by_sym.contains_key(*key);
-            existed && !reached.contains(key.rsplit("::").next().unwrap_or(key))
+            let existed = !changed_set.contains(file) || baseline.ccx_by_sym.contains_key(*key);
+            let name = key.rsplit("::").next().unwrap_or(key);
+            existed && !lang_of.get(file).is_some_and(|&def| reached(name, def))
         })
         .cloned()
-        .collect();
-    snap
+        .collect()
 }
 
 pub(super) fn load_head_baseline_incremental(

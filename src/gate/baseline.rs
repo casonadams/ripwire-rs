@@ -323,6 +323,13 @@ struct SplitReferences {
     bound: HashSet<(crate::domain::Lang, lasso::Spur)>,
 }
 
+/// True when `r` reaches a same-named symbol by its name alone, whatever the symbol's language: its own
+/// language does not shadow names, or nothing bound it and no local definition could shadow it.
+pub(crate) fn is_name_only_reference(r: &crate::domain::Reference, bound: bool) -> bool {
+    !r.lang.semantics().local_definition_shadows_name()
+        || (!bound && (r.qualifier.is_some() || r.member_call || r.macro_arg))
+}
+
 fn split_references(ingest: &IngestResult, graph: &Graph) -> SplitReferences {
     let mut split = SplitReferences {
         referenced: HashSet::new(),
@@ -331,21 +338,18 @@ fn split_references(ingest: &IngestResult, graph: &Graph) -> SplitReferences {
         bound: HashSet::new(),
     };
     for (i, r) in ingest.references.iter().enumerate() {
-        let trusted = r.lang.semantics().local_definition_shadows_name();
-        if trusted && graph.bound_refs.get(i).copied().unwrap_or(false) {
+        let bound = graph.bound_refs.get(i).copied().unwrap_or(false);
+        if is_name_only_reference(r, bound) {
+            split.referenced.insert(r.callee_name);
+            split.referenced_in.insert((r.lang, r.callee_name));
+        } else if bound {
             split.bound.insert((r.lang, r.callee_name));
-            continue;
-        }
-        let scoped = trusted && r.qualifier.is_none() && !r.member_call && !r.macro_arg;
-        if scoped {
+        } else {
             split
                 .bare_in
                 .entry(r.callee_name)
                 .or_default()
                 .push((r.file_id, r.start_byte));
-        } else {
-            split.referenced.insert(r.callee_name);
-            split.referenced_in.insert((r.lang, r.callee_name));
         }
     }
     split
