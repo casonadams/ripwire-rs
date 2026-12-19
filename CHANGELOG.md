@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.7](https://github.com/casonadams/ripwire-rs/compare/v0.7.6...v0.7.7) (2026-12-19)
+
+
+### Bug Fixes
+
+* **quality-delta:** count a baseline reference only where the working tree would ([#46](https://github.com/casonadams/ripwire-rs/issues/46)) ([7d344b5](https://github.com/casonadams/ripwire-rs/commit/7d344b50ed43397d3ee3d2c02a6e65dbd04ed900))
+
 ## [0.7.6](https://github.com/casonadams/ripwire-rs/compare/v0.7.5...v0.7.6) (2026-12-18)
 
 
